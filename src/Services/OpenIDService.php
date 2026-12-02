@@ -249,6 +249,9 @@ class OpenIDService extends Service implements OpenIDServiceInterface
 		}
 
 		$this->setIdpTokenSet( $identityProvider, $tokenSet, $slot );
+		// Give the session a new ID now that the identity is in it, so a session ID that was known before the
+		// login (for example one planted in the visitor's browser) cannot be used afterwards. The data is kept.
+		$this->session->regenerateId();
 		$this->session->save();
 
 		wp_safe_redirect( $state['redirectUrl'] );
