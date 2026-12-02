@@ -247,6 +247,8 @@ class OpenIDService extends Service implements OpenIDServiceInterface
 			throw new RuntimeException( 'Unauthorized' );
 		}
 
+		// Rotate the session ID before storing the authenticated identity.
+		$this->session->regenerateId();
 		$this->setIdpTokenSet( $identityProvider, $tokenSet, $slot );
 		$this->session->save();
 
