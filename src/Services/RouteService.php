@@ -92,7 +92,7 @@ class RouteService extends Service implements RouteServiceInterface
 
 					// Revoke non-default login slots (e.g. partner/second login) before revoking the primary session.
 					// array_filter removes the default empty-string slot, so only additional slots are iterated here.
-					foreach (array_filter(ContainerManager::getContainer()->get( 'allowed_login_slots' )) as $slot) {
+					foreach (array_filter( ContainerManager::getContainer()->get( 'allowed_login_slots' ) ) as $slot) {
 						try {
 							$this->openIDService->revoke( $identityProvider, $slot );
 						} catch (Exception $e) {
@@ -105,9 +105,12 @@ class RouteService extends Service implements RouteServiceInterface
 					wp_redirect( $logoutUrl );
 					exit;
 				} catch (Exception $e) {
-					$this->logger->error('Failed to revoke tokens during logout', array(
-						'exception' => $e,
-					));
+					$this->logger->error(
+						'Failed to revoke tokens during logout',
+						array(
+							'exception' => $e,
+						)
+					);
 				} finally {
 					wp_safe_redirect( esc_url( $redirectUrl ) );
 					exit;
@@ -115,7 +118,7 @@ class RouteService extends Service implements RouteServiceInterface
 		}
 	}
 
-	private function validateLoginSlot(string $slot): bool
+	private function validateLoginSlot(string $slot ): bool
 	{
 		if ('' === $slot) {
 			return true; // Default slot is always valid
@@ -123,7 +126,7 @@ class RouteService extends Service implements RouteServiceInterface
 
 		$allowedLoginSlots = ContainerManager::getContainer()->get( 'allowed_login_slots' );
 
-		return in_array($slot, $allowedLoginSlots, true);
+		return in_array( $slot, $allowedLoginSlots, true );
 	}
 
 	public function registerRestRoutes(): void
@@ -153,48 +156,71 @@ class RouteService extends Service implements RouteServiceInterface
 	public function revoke(): WP_REST_Response
 	{
 		foreach ($this->identityProviderService->getEnabledIdentityProviders() as $identityProvider) {
-			if (! $this->openIDService->hasActiveSession($identityProvider)) {
+			// Check for stored tokens instead of an active session: after the idle timeout the tokens
+			// must still be revoked and the IDP end-session URL returned, so the upstream session ends too.
+			// Every slot is checked, so a partner-only session (default slot already gone) is revoked as well.
+			$storedSlots = array_values(
+				array_filter(
+					ContainerManager::getContainer()->get( 'allowed_login_slots' ),
+					fn ( string $slot ): bool => $this->openIDService->hasStoredTokenSet( $identityProvider, $slot )
+				)
+			);
+
+			if (array() === $storedSlots) {
 				continue;
 			}
 
-			try {
-				// Revoke non-default login slots (e.g. partner/second login) before revoking the primary session.
-				// array_filter removes the default empty-string slot, so only additional slots are iterated here.
-				foreach (array_filter(ContainerManager::getContainer()->get( 'allowed_login_slots' )) as $slot) {
-					try {
-						$this->openIDService->revoke( $identityProvider, $slot );
-					} catch (Exception $e) {
-						// Fail silently; the local token is still removed in revoke()'s finally block.
-					}
+			// Revoke the default slot last, so its end-session URL is preferred when present.
+			usort( $storedSlots, fn ( string $a, string $b ): int => ( '' === $a ) <=> ( '' === $b ) );
+
+			$logoutUrl = null;
+
+			foreach ($storedSlots as $slot) {
+				try {
+					$logoutUrl = $this->openIDService->revoke( $identityProvider, $slot );
+				} catch (Exception $e) {
+					// The local token is still removed in revoke()'s finally block.
+					$this->logger->error(
+						'Failed to revoke tokens during REST logout',
+						array(
+							'slot'      => $slot,
+							'exception' => $e,
+						)
+					);
 				}
-
-				$logoutUrl = $this->openIDService->revoke($identityProvider);
-			} catch (Exception $e) {
-				$this->logger->error('Failed to revoke tokens during REST logout', array(
-					'exception' => $e,
-				));
-
-				return new WP_REST_Response([
-					'message' => 'Failed to revoke tokens',
-				], WP_Http::INTERNAL_SERVER_ERROR);
 			}
 
-			return new WP_REST_Response([
-				'message'   => 'Tokens revoked',
-				'logoutUrl' => $logoutUrl,
-			], WP_Http::OK);
+			if (null === $logoutUrl) {
+				return new WP_REST_Response(
+					array(
+						'message' => 'Failed to revoke tokens',
+					),
+					WP_Http::INTERNAL_SERVER_ERROR
+				);
+			}
+
+			return new WP_REST_Response(
+				array(
+					'message'   => 'Tokens revoked',
+					'logoutUrl' => $logoutUrl,
+				),
+				WP_Http::OK
+			);
 		}
 
-		return new WP_REST_Response([
-			'message' => 'No active session',
-		], WP_Http::OK);
+		return new WP_REST_Response(
+			array(
+				'message' => 'No active session',
+			),
+			WP_Http::OK
+		);
 	}
 
 	public function refresh(): WP_REST_Response
 	{
 		foreach ($this->identityProviderService->getEnabledIdentityProviders() as $identityProvider) {
-			// Include the partner/second login slot, so its server-side idle timer is kept alive as well.
-			foreach (array( '', '2' ) as $slot) {
+			// Include all login slots (e.g. partner/second login), so their server-side idle timers are kept alive as well.
+			foreach (ContainerManager::getContainer()->get( 'allowed_login_slots' ) as $slot) {
 				if ( ! $this->openIDService->hasActiveSession( $identityProvider, $slot )) {
 					continue;
 				}

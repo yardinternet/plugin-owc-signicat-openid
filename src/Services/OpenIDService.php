@@ -39,7 +39,7 @@ use function Facile\OpenIDClient\parse_callback_params;
 
 class OpenIDService extends Service implements OpenIDServiceInterface
 {
-	private const DIGID_GENERIC_ERROR = 'Inloggen bij deze organisatie is niet gelukt. Probeert u het later nog een keer. Lukt het nog steeds niet? Log in bij Mijn DigiD. Zo controleert u of uw DigiD goed werkt. Mogelijk is er een storing bij de organisatie waar u inlogt.';
+	private const DIGID_GENERIC_ERROR       = 'Inloggen bij deze organisatie is niet gelukt. Probeert u het later nog een keer. Lukt het nog steeds niet? Log in bij Mijn DigiD. Zo controleert u of uw DigiD goed werkt. Mogelijk is er een storing bij de organisatie waar u inlogt.';
 	private const EHERKENNING_GENERIC_ERROR = 'Inloggen bij deze organisatie is niet gelukt. Probeert u het later nog een keer. Mogelijk is er een storing bij de organisatie waar u inlogt.';
 
 	/**
@@ -88,6 +88,37 @@ class OpenIDService extends Service implements OpenIDServiceInterface
 			add_filter( 'owc_' . $identityProvider->getSlug() . '_is_logged_in_2', fn (bool $isLoggedIn ): bool => $this->isUserLoggedIn( $isLoggedIn, $identityProvider->getSlug(), '2' ) );
 			add_filter( 'owc_' . $identityProvider->getSlug() . '_userdata_2', fn (?UserDataInterface $userData ): ?UserDataInterface => $this->retrieveUserInfo( $userData, $identityProvider->getSlug(), '2' ) );
 		}
+
+		add_action( 'template_redirect', $this->syncSessionActivity( ... ), 0 );
+	}
+
+	/**
+	 * Applies the idle timeout and records activity for every login slot before any output is sent.
+	 *
+	 * During rendering the session can be closed (e.g. by flashErrors()) and, once headers are sent,
+	 * it cannot be reopened, so activity updates and idle cleanup done at that point would be lost.
+	 * Doing both here, while the session is still writable, makes later checks in the request read-only.
+	 * The session is deliberately not saved (closed) here: PHP persists it at the end of the request,
+	 * and closing it early would prevent later writes such as storing OAuth state.
+	 *
+	 * @since NEXT
+	 */
+	public function syncSessionActivity(): void
+	{
+		$sessionName = ContainerManager::getContainer()->get( 'session_options' )['name'] ?? 'OWC_Signicat_OpenID';
+
+		// Don't start a session for visitors that never logged in.
+		if ( ! isset( $_COOKIE[ $sessionName ] ) && ! $this->session->isStarted()) {
+			return;
+		}
+
+		$loginSlots = ContainerManager::getContainer()->get( 'allowed_login_slots' );
+
+		foreach ($this->getEnabledIdentityProviders() as $identityProvider) {
+			foreach ($loginSlots as $slot) {
+				$this->hasActiveSession( $identityProvider, $slot );
+			}
+		}
 	}
 
 	public function getScopesSupported(): ?array
@@ -132,10 +163,10 @@ class OpenIDService extends Service implements OpenIDServiceInterface
 
 	public function getLoginUrl(IdentityProvider $identityProvider, ?string $redirectUrl = null, ?string $refererUrl = null, array $selectedIdpScopes = array(), string $slot = '' ): string
 	{
-		$idpScopes = [
-			'digid' => array( 'offline_access' ),
+		$idpScopes = array(
+			'digid'       => array( 'offline_access' ),
 			'eherkenning' => array( 'eherkenning-extra' ),
-		];
+		);
 
 		$args = array_filter(
 			array(
@@ -145,7 +176,7 @@ class OpenIDService extends Service implements OpenIDServiceInterface
 				'idpScopes'   => implode(
 					' ',
 					array_unique(
-						array_merge( $idpScopes[$identityProvider->getSlug()] ?? array(), $selectedIdpScopes )
+						array_merge( $idpScopes[ $identityProvider->getSlug() ] ?? array(), $selectedIdpScopes )
 					)
 				),
 				'slot'        => $slot,
@@ -240,7 +271,7 @@ class OpenIDService extends Service implements OpenIDServiceInterface
 			exit();
 		}
 
-		$state = $this->popState( $stateId );
+		$state            = $this->popState( $stateId );
 		$identityProvider = $state['identityProvider'];
 		$slot             = $state['slot'] ?? '';
 
@@ -248,7 +279,7 @@ class OpenIDService extends Service implements OpenIDServiceInterface
 			$callback_params = $this->authorizationService->getCallbackParams( $server_request, $this->client );
 		} catch (OAuth2Exception $exception) {
 			$this->maybeStartSession();
-			$this->handleIdpsError($exception, $identityProvider);
+			$this->handleIdpsError( $exception, $identityProvider );
 			$this->session->save();
 			wp_safe_redirect( $state['refererUrl'] ?? home_url() );
 			exit;
@@ -269,23 +300,23 @@ class OpenIDService extends Service implements OpenIDServiceInterface
 		exit;
 	}
 
-	private function handleIdpsError(OAuth2Exception $exception, IdentityProvider $identityProvider): void
+	private function handleIdpsError(OAuth2Exception $exception, IdentityProvider $identityProvider ): void
 	{
-		$allowed = ['AuthnFailed'];
+		$allowed = array( 'AuthnFailed' );
 
-		if (in_array($exception->getError(), $allowed, true)) {
+		if (in_array( $exception->getError(), $allowed, true )) {
 			$errorText = ContainerManager::getContainer()->get( 'idps_errors' )[ $exception->getError() ] ?? $exception->getDescription();
-		} elseif('IDP-3200' === $exception->getError()) {
-			$errorText = __('The user cancelled the login process', 'owc-signicat-openid' );
-		} elseif('digid' === $identityProvider->getSlug()) {
+		} elseif ('IDP-3200' === $exception->getError()) {
+			$errorText = __( 'The user cancelled the login process', 'owc-signicat-openid' );
+		} elseif ('digid' === $identityProvider->getSlug()) {
 			$errorText = self::DIGID_GENERIC_ERROR; // Generic error message for all other errors, to avoid showing technical details to the user.
-		} elseif('eherkenning' === $identityProvider->getSlug()) {
+		} elseif ('eherkenning' === $identityProvider->getSlug()) {
 			$errorText = self::EHERKENNING_GENERIC_ERROR; // Generic error message for all other errors, to avoid showing technical details to the user.
 		} else {
 			$errorText = $exception->getDescription();
 		}
 
-		$this->session->getFlash()->add($identityProvider->getSlug(), $errorText);
+		$this->session->getFlash()->add( $identityProvider->getSlug(), $errorText );
 	}
 
 	/**
@@ -297,16 +328,16 @@ class OpenIDService extends Service implements OpenIDServiceInterface
 	 *
 	 * @since 3.0.0
 	 */
-	public function flashErrorsByIdp(string $idp): array
+	public function flashErrorsByIdp(string $idp ): array
 	{
-		$errors = $this->session->getFlash()->get($idp);
+		$errors = $this->session->getFlash()->get( $idp );
 
-		if ( 0 === count($errors) ) {
+		if ( 0 === count( $errors ) ) {
 			return array();
 		}
 
 		// Clear the flash messages for this IDP to avoid them persisting through the native session storage.
-		$this->session->getFlash()->set($idp, array());
+		$this->session->getFlash()->set( $idp, array() );
 		$this->session->save();
 
 		return $errors;
@@ -387,19 +418,53 @@ class OpenIDService extends Service implements OpenIDServiceInterface
 			throw new RuntimeException( 'Invalid token set' );
 		}
 
-		$revocationService = ( new RevocationServiceBuilder() )->build();
-
 		try {
-			$this->revokeAccessToken( $tokenSet, $revocationService );
-			$this->revokeRefreshToken( $tokenSet, $revocationService );
-		} catch (Exception $e) {
-			// Ignore revocation errors to ensure local session cleanup still occurs.
+			$this->revokeTokens( $tokenSet, $identityProvider, $slot );
 		} finally {
 			$this->session->delete( $this->getLastActivitySessionKey( $identityProvider, $slot ) );
 			$this->removeIdpTokenSet( $identityProvider, $slot );
 		}
 
 		return $this->buildEndSessionUrl( $tokenSet );
+	}
+
+	/**
+	 * Revokes the access and refresh token independently, so a failure on one
+	 * never prevents the other from being revoked at the IDP.
+	 * Errors are logged and swallowed to ensure local cleanup always occurs.
+	 *
+	 * @since NEXT
+	 */
+	private function revokeTokens(TokenSet $tokenSet, IdentityProvider $identityProvider, string $slot = '' ): void
+	{
+		try {
+			$revocationService = ( new RevocationServiceBuilder() )->build();
+		} catch (Exception $e) {
+			$this->logger->warning( 'Building the revocation service failed', array( 'error' => $e->getMessage() ) );
+
+			return;
+		}
+
+		$revokers = array(
+			'access_token'  => fn () => $this->revokeAccessToken( $tokenSet, $revocationService ),
+			'refresh_token' => fn () => $this->revokeRefreshToken( $tokenSet, $revocationService ),
+		);
+
+		foreach ($revokers as $tokenType => $revoker) {
+			try {
+				$revoker();
+			} catch (Exception $e) {
+				$this->logger->warning(
+					'Revoking token failed',
+					array(
+						'idp'        => $identityProvider->getSlug(),
+						'slot'       => $slot,
+						'token_type' => $tokenType,
+						'error'      => $e->getMessage(),
+					)
+				);
+			}
+		}
 	}
 
 	private function revokeAccessToken( TokenSet $tokenSet, RevocationService $revocationService ): void
@@ -455,7 +520,7 @@ class OpenIDService extends Service implements OpenIDServiceInterface
 			'post_logout_redirect_uri' => home_url(),
 		);
 
-		$logoutUrl = esc_url_raw( $endSession . ( str_contains( $endSession, '?' ) ? '&' : '?' ) . http_build_query( $params ));
+		$logoutUrl = esc_url_raw( $endSession . ( str_contains( $endSession, '?' ) ? '&' : '?' ) . http_build_query( $params ) );
 
 		return ( $logoutUrl );
 	}
@@ -483,6 +548,19 @@ class OpenIDService extends Service implements OpenIDServiceInterface
 		$this->introspectCache[ $cacheKey ] = $result;
 
 		return $result;
+	}
+
+	/**
+	 * Whether a token set is stored for the given IDP and slot, without applying the idle timeout
+	 * or any other validation. Used for logout, where expired tokens must still be revoked.
+	 *
+	 * @since NEXT
+	 */
+	public function hasStoredTokenSet(IdentityProvider $identityProvider, string $slot = '' ): bool
+	{
+		$this->maybeStartSession();
+
+		return $this->hasIdpTokenSet( $identityProvider, $slot );
 	}
 
 	public function hasActiveSession(IdentityProvider $identityProvider, string $slot = '' ): bool
@@ -643,7 +721,8 @@ class OpenIDService extends Service implements OpenIDServiceInterface
 
 	/**
 	 * Records the current time as the last activity for the given IDP and slot.
-	 * Only effective while the native session is open; after save() the write would be lost.
+	 * Only effective while the native session is open; after save() the write would be lost,
+	 * which is why syncSessionActivity() already records activity before any output is sent.
 	 *
 	 * @since NEXT
 	 */
@@ -674,8 +753,9 @@ class OpenIDService extends Service implements OpenIDServiceInterface
 	}
 
 	/**
-	 * Ends a session that exceeded the idle timeout: revokes the tokens at the IDP,
-	 * removes them locally and destroys the native session when no other login is still present.
+	 * Ends a login slot that exceeded the idle timeout: revokes its tokens at the IDP and removes
+	 * only that slot's token set and timestamp. The native session itself is kept, so pending
+	 * OAuth state (e.g. a login started in another tab) and other login slots are preserved.
 	 *
 	 * @since NEXT
 	 */
@@ -684,18 +764,7 @@ class OpenIDService extends Service implements OpenIDServiceInterface
 		$tokenSet = $this->getIdpTokenSet( $identityProvider, $slot );
 
 		if ($tokenSet instanceof TokenSet) {
-			try {
-				$revocationService = ( new RevocationServiceBuilder() )->build();
-				$this->revokeAccessToken( $tokenSet, $revocationService );
-				$this->revokeRefreshToken( $tokenSet, $revocationService );
-			} catch (Exception $e) {
-				// Ignore revocation errors to ensure local session cleanup still occurs.
-				$this->logger->warning( 'Revoking tokens after idle timeout failed', array(
-					'idp'   => $identityProvider->getSlug(),
-					'slot'  => $slot,
-					'error' => $e->getMessage(),
-				) );
-			}
+			$this->revokeTokens( $tokenSet, $identityProvider, $slot );
 		}
 
 		$this->session->delete( $this->getSessionKey( $identityProvider, $slot ) );
@@ -704,32 +773,7 @@ class OpenIDService extends Service implements OpenIDServiceInterface
 		$cacheKey = $identityProvider->getSlug() . '_' . $slot;
 		unset( $this->introspectCache[ $cacheKey ], $this->userInfoCache[ $cacheKey ] );
 
-		if ( ! $this->hasAnyIdpTokenSet() && $this->session->isStarted()) {
-			if (headers_sent()) {
-				// The session cookie can no longer be expired, but its server-side data is wiped.
-				$this->session->clear();
-			} else {
-				$this->session->destroy();
-			}
-
-			return;
-		}
-
 		$this->session->save();
-	}
-
-	/**
-	 * @since NEXT
-	 */
-	private function hasAnyIdpTokenSet(): bool
-	{
-		foreach ( $this->session->all() as $value ) {
-			if ($value instanceof TokenSet) {
-				return true;
-			}
-		}
-
-		return false;
 	}
 
 	private function removeIdpTokenSet(IdentityProvider $identityProvider, string $slot = '' ): void

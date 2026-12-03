@@ -121,37 +121,37 @@ class GravityFormsService extends Service implements GravityFormsServiceInterfac
 	 *
 	 * @since 3.2.1
 	 */
-	public function preserveSingleFileUploadsOnBackwardNavigation(array $form): array
+	public function preserveSingleFileUploadsOnBackwardNavigation(array $form ): array
 	{
 		$formId     = $form['id'];
-		$sourcePage = (int) rgpost('gform_source_page_number_' . $formId);
-		$targetPage = (int) rgpost('gform_target_page_number_' . $formId);
+		$sourcePage = (int) rgpost( 'gform_source_page_number_' . $formId );
+		$targetPage = (int) rgpost( 'gform_target_page_number_' . $formId );
 
-		if ($targetPage === 0 || $targetPage >= $sourcePage || empty($_FILES)) {
+		if ($targetPage === 0 || $targetPage >= $sourcePage || empty( $_FILES )) {
 			return $form;
 		}
 
-		$sourceFields = \GFFormDisplay::get_fields_by_page($form, $sourcePage);
+		$sourceFields = \GFFormDisplay::get_fields_by_page( $form, $sourcePage );
 
-		if (! is_array($sourceFields) || [] === $sourceFields) {
+		if ( ! is_array( $sourceFields ) || array() === $sourceFields) {
 			return $form;
 		}
 
-		$singleFileFields  = array_filter(
+		$singleFileFields = array_filter(
 			$sourceFields,
-			fn($field) => $field instanceof \GF_Field_FileUpload && ! $field->multipleFiles
+			fn($field ) => $field instanceof \GF_Field_FileUpload && ! $field->multipleFiles
 		);
 
-		if ([] === $singleFileFields) {
+		if (array() === $singleFileFields) {
 			return $form;
 		}
 
 		// GFFormDisplay::upload_files() is private; replicate its one pre-condition: ensure temp dir exists.
-		$tmpLocation = \GFFormsModel::get_tmp_upload_location($formId);
-		$targetPath  = rgar($tmpLocation, 'path');
-		if ($targetPath && ! is_dir($targetPath)) {
-			wp_mkdir_p($targetPath);
-			\GFCommon::recursive_add_index_file($targetPath);
+		$tmpLocation = \GFFormsModel::get_tmp_upload_location( $formId );
+		$targetPath  = rgar( $tmpLocation, 'path' );
+		if ($targetPath && ! is_dir( $targetPath )) {
+			wp_mkdir_p( $targetPath );
+			\GFCommon::recursive_add_index_file( $targetPath );
 		}
 
 		foreach ($singleFileFields as $field) {
@@ -162,11 +162,11 @@ class GravityFormsService extends Service implements GravityFormsServiceInterfac
 		// keeping $uploaded_files non-empty so GF renders the gform_uploaded_files hidden input.
 		// Merge with any files already tracked in the hidden input (e.g. uploads from earlier pages)
 		// so backward navigation on page N doesn't discard uploads from pages < N.
-		$uploaded = \GFFormsModel::$uploaded_files[$formId] ?? [];
+		$uploaded = \GFFormsModel::$uploaded_files[ $formId ] ?? array();
 
-		if (is_array($uploaded) && [] !== $uploaded) {
-			$existing = json_decode(rgpost('gform_uploaded_files'), true) ?: [];
-			$_POST['gform_uploaded_files'] = json_encode(array_merge($existing, $uploaded), JSON_UNESCAPED_UNICODE);
+		if (is_array( $uploaded ) && array() !== $uploaded) {
+			$existing                      = json_decode( rgpost( 'gform_uploaded_files' ), true ) ?: array();
+			$_POST['gform_uploaded_files'] = json_encode( array_merge( $existing, $uploaded ), JSON_UNESCAPED_UNICODE );
 		}
 
 		return $form;
