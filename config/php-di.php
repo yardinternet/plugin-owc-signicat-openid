@@ -109,9 +109,13 @@ return array(
 		->build(),
 	AuthorizationService::class             => fn (): AuthorizationService => ( new AuthorizationServiceBuilder() )->build(),
 	'session_options'                       => array(
-		'name'     => 'OWC_Signicat_OpenID',
-		'secure'   => true,
-		'httponly' => true,
+		'name'            => 'OWC_Signicat_OpenID',
+		// Session cookie: must not survive closing the browser (DigiD checklist T10).
+		// Odan treats a lifetime of 0 as "use the ini value", so the ini value is forced to 0 as well.
+		'lifetime'        => 0,
+		'cookie_lifetime' => 0,
+		'secure'          => true,
+		'httponly'        => true,
 	),
 	SessionInterface::class                 => function (ContainerInterface $container ): PhpSession {
 		$session = new PhpSession( $container->get( 'session_options' ) );

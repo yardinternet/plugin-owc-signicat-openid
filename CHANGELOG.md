@@ -1,5 +1,9 @@
 # Changelog
 
+## [NEXT] - 2026-
+
+- Fix: enforce 15-minute idle timeout server-side and use a session cookie
+
 ## [v3.2.6] - 2026-12-04
 
 - Fix: return to the form step after login for both login slots

@@ -208,8 +208,13 @@ class RouteService extends Service implements RouteServiceInterface
 	public function refresh(): WP_REST_Response
 	{
 		foreach ($this->identityProviderService->getEnabledIdentityProviders() as $identityProvider) {
-			if ($this->openIDService->hasActiveSession( $identityProvider )) {
-				$result = $this->openIDService->refresh( $identityProvider );
+			// Include the partner/second login slot, so its server-side idle timer is kept alive as well.
+			foreach (array( '', '2' ) as $slot) {
+				if ( ! $this->openIDService->hasActiveSession( $identityProvider, $slot )) {
+					continue;
+				}
+
+				$result = $this->openIDService->refresh( $identityProvider, $slot );
 
 				if (is_wp_error( $result )) {
 					return new WP_REST_Response(
