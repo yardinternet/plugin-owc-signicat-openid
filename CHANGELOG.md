@@ -1,5 +1,9 @@
 # Changelog
 
+## [NEXT] - 2026-
+
+- Fix: enforce 15-minute idle timeout server-side and use a session cookie
+
 ## [v3.2.5] - 2026-09-27
 
 - Fix: Only save active OpenID session values

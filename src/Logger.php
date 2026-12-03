@@ -77,10 +77,10 @@ final class Logger extends AbstractLogger
 	 */
 	public function log($level, string|Stringable $message, array $context = array() ): void
 	{
-		if (isset($context['exception']) && $context['exception'] instanceof Throwable) {
-			do_action('owc_signicat_openid_exception_intercept', $context['exception']);
+		if (isset( $context['exception'] ) && $context['exception'] instanceof Throwable) {
+			do_action( 'owc_signicat_openid_exception_intercept', $context['exception'] );
 		} else {
-			do_action('owc_signicat_openid_log_intercept', $level, $message, $context);
+			do_action( 'owc_signicat_openid_log_intercept', $level, $message, $context );
 		}
 
 		if ( ! $this->handle_level( $level )) {

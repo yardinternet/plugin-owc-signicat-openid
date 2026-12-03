@@ -2,7 +2,7 @@
 	<a href="<?php echo esc_url( $url ); ?>" class="owc-signicat-openid__button">
 		<?php echo esc_html( $buttonText ); ?>
 	</a>
-	<?php if (0 < count($errors)) : ?>
+	<?php if (0 < count( $errors )) : ?>
 		<div class="alert alert-danger">
 			<strong>Er zijn problemen met de inlogpoging:</strong>
 			<ul>
