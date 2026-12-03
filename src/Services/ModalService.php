@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace OWCSignicatOpenID\Services;
 
+use OWCSignicatOpenID\ContainerManager;
 use OWCSignicatOpenID\Interfaces\Services\IdentityProviderServiceInterface;
 use OWCSignicatOpenID\Interfaces\Services\ModalServiceInterface;
 use OWCSignicatOpenID\Interfaces\Services\OpenIDServiceInterface;
@@ -81,14 +82,21 @@ class ModalService extends Service implements ModalServiceInterface
 		wp_enqueue_style( self::ASSETS_HANDLE, OWC_SIGNICAT_OPENID_PLUGIN_URL . '/dist/modal.css', array(), $script_asset['version'] );
 	}
 
+	/**
+	 * The modal must load when any login slot is active, since its keepalive requests
+	 * are what renew the server-side idle timer of every slot (including the partner slot).
+	 * Every slot is evaluated (no early return), so each page load renews all active idle timers.
+	 */
 	private function shouldLoadModal(): bool
 	{
+		$loginSlots      = ContainerManager::getContainer()->get( 'allowed_login_slots' );
 		$shouldLoadModal = false;
-		foreach ($this->identityProviderService->getEnabledIdentityProviders() as $identityProvider) {
-			if ($this->openIDService->hasActiveSession( $identityProvider )) {
-				$shouldLoadModal = true;
 
-				break;
+		foreach ($this->identityProviderService->getEnabledIdentityProviders() as $identityProvider) {
+			foreach ($loginSlots as $slot) {
+				if ($this->openIDService->hasActiveSession( $identityProvider, $slot )) {
+					$shouldLoadModal = true;
+				}
 			}
 		}
 

@@ -43,5 +43,7 @@ interface OpenIDServiceInterface extends ServiceInterface
 
 	public function hasActiveSession(IdentityProvider $identityProvider, string $slot = '' ): bool;
 
+	public function hasStoredTokenSet(IdentityProvider $identityProvider, string $slot = '' ): bool;
+
 	public function flashErrors(): array;
 }
