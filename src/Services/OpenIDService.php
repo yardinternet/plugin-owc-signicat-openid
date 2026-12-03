@@ -31,6 +31,7 @@ use OWC\IdpUserData\UserDataInterface;
 use Odan\Session\SessionInterface;
 use Psr\Http\Client\ClientInterface as HttpClientInterface;
 use Psr\Http\Message\ServerRequestInterface;
+use Psr\Log\LoggerInterface;
 use RuntimeException;
 use WP_Error;
 
@@ -41,12 +42,23 @@ class OpenIDService extends Service implements OpenIDServiceInterface
 	private const DIGID_GENERIC_ERROR       = 'Inloggen bij deze organisatie is niet gelukt. Probeert u het later nog een keer. Lukt het nog steeds niet? Log in bij Mijn DigiD. Zo controleert u of uw DigiD goed werkt. Mogelijk is er een storing bij de organisatie waar u inlogt.';
 	private const EHERKENNING_GENERIC_ERROR = 'Inloggen bij deze organisatie is niet gelukt. Probeert u het later nog een keer. Mogelijk is er een storing bij de organisatie waar u inlogt.';
 
+	/**
+	 * Maximum period of inactivity before a session is ended server-side (DigiD checklist T10).
+	 * Also used by the modal, which only acts as the UX layer on top of this check.
+	 *
+	 * @since NEXT
+	 */
+	public const SESSION_IDLE_TIMEOUT_MINUTES = 15;
+
+	private const LAST_ACTIVITY_SESSION_KEY_PREFIX = 'owc_openid_last_activity_';
+
 	protected ClientInterface $client;
 	protected AuthorizationService $authorizationService;
 	protected SessionInterface $session;
 	protected SettingsServiceInterface $settings;
 	protected IdentityProviderServiceInterface $identityProviderService;
 	protected HttpClientInterface $httpClient;
+	protected LoggerInterface $logger;
 
 	private array $introspectCache = array();
 	private array $userInfoCache   = array();
@@ -57,7 +69,8 @@ class OpenIDService extends Service implements OpenIDServiceInterface
 		SessionInterface $session,
 		SettingsServiceInterface $settings,
 		IdentityProviderServiceInterface $identityProviderService,
-		HttpClientInterface $httpClient
+		HttpClientInterface $httpClient,
+		LoggerInterface $logger
 	) {
 		$this->client                  = $client;
 		$this->authorizationService    = $authorizationService;
@@ -65,6 +78,7 @@ class OpenIDService extends Service implements OpenIDServiceInterface
 		$this->settings                = $settings;
 		$this->identityProviderService = $identityProviderService;
 		$this->httpClient              = $httpClient;
+		$this->logger                  = $logger;
 
 		foreach ($this->getEnabledIdentityProviders() as $identityProvider) {
 			add_filter( 'owc_' . $identityProvider->getSlug() . '_is_logged_in', fn (bool $isLoggedIn ): bool => $this->isUserLoggedIn( $isLoggedIn, $identityProvider->getSlug() ) );
@@ -251,6 +265,7 @@ class OpenIDService extends Service implements OpenIDServiceInterface
 		// Rotate the session ID before storing the authenticated identity.
 		$this->session->regenerateId();
 		$this->setIdpTokenSet( $identityProvider, $tokenSet, $slot );
+		$this->touchLastActivity( $identityProvider, $slot );
 		$this->session->save();
 
 		wp_safe_redirect( $state['redirectUrl'] );
@@ -307,15 +322,25 @@ class OpenIDService extends Service implements OpenIDServiceInterface
 	{
 		$this->maybeStartSession();
 
-		if ( ! $this->hasIdpTokenSet( $identityProvider, $slot ) || null === $this->getIdpTokenSet( $identityProvider, $slot )->getRefreshToken()) {
-			return new WP_Error( 'missing_refresh_token', 'Missing refresh token' );
-		}
+		// An active session only needs its activity timestamp updated (done by hasActiveSession); a refresh token is only required once the access token expired.
 		if ($this->hasActiveSession( $identityProvider, $slot )) {
+			$this->session->save();
+
 			return true;
 		}
 
-		$tokenSet = $this->authorizationService->refresh( $this->client, $this->getIdpTokenSet( $identityProvider, $slot )->getRefreshToken() );
+		if ( ! $this->hasIdpTokenSet( $identityProvider, $slot ) || null === $this->getIdpTokenSet( $identityProvider, $slot )->getRefreshToken()) {
+			return new WP_Error( 'missing_refresh_token', 'Missing refresh token' );
+		}
+
+		try {
+			$tokenSet = $this->authorizationService->refresh( $this->client, $this->getIdpTokenSet( $identityProvider, $slot )->getRefreshToken() );
+		} catch (Exception $e) {
+			return new WP_Error( 'refresh_failed', 'Refreshing the session failed' );
+		}
+
 		$this->setIdpTokenSet( $identityProvider, $tokenSet, $slot );
+		$this->touchLastActivity( $identityProvider, $slot );
 		$this->session->save();
 
 		return true;
@@ -373,6 +398,7 @@ class OpenIDService extends Service implements OpenIDServiceInterface
 		} catch (Exception $e) {
 			// Ignore revocation errors to ensure local session cleanup still occurs.
 		} finally {
+			$this->session->delete( $this->getLastActivitySessionKey( $identityProvider, $slot ) );
 			$this->removeIdpTokenSet( $identityProvider, $slot );
 		}
 
@@ -465,6 +491,31 @@ class OpenIDService extends Service implements OpenIDServiceInterface
 	public function hasActiveSession(IdentityProvider $identityProvider, string $slot = '' ): bool
 	{
 		$this->maybeStartSession();
+
+		if ( ! $this->hasIdpTokenSet( $identityProvider, $slot )) {
+			return false;
+		}
+
+		if ($this->isIdleTimeoutExceeded( $identityProvider, $slot )) {
+			$this->endIdleSession( $identityProvider, $slot );
+
+			return false;
+		}
+
+		if ( ! $this->isTokenSetActive( $identityProvider, $slot )) {
+			return false;
+		}
+
+		$this->touchLastActivity( $identityProvider, $slot );
+
+		return true;
+	}
+
+	/**
+	 * @since NEXT
+	 */
+	private function isTokenSetActive(IdentityProvider $identityProvider, string $slot = '' ): bool
+	{
 		$introspect = $this->introspect( $identityProvider, $slot );
 
 		if ( true === ( $introspect['active'] ?? false ) ) {
@@ -581,6 +632,107 @@ class OpenIDService extends Service implements OpenIDServiceInterface
 	private function setIdpTokenSet(IdentityProvider $identityProvider, TokenSet $tokenSet, string $slot = '' ): void
 	{
 		$this->session->set( $this->getSessionKey( $identityProvider, $slot ), $tokenSet );
+	}
+
+	/**
+	 * @since NEXT
+	 */
+	private function getLastActivitySessionKey(IdentityProvider $identityProvider, string $slot = '' ): string
+	{
+		$key = self::LAST_ACTIVITY_SESSION_KEY_PREFIX . $identityProvider->getSlug();
+
+		return $slot !== '' ? $key . '_' . $slot : $key;
+	}
+
+	/**
+	 * Records the current time as the last activity for the given IDP and slot.
+	 * Only effective while the native session is open; after save() the write would be lost.
+	 *
+	 * @since NEXT
+	 */
+	private function touchLastActivity(IdentityProvider $identityProvider, string $slot = '' ): void
+	{
+		if ( ! $this->session->isStarted()) {
+			return;
+		}
+
+		$this->session->set( $this->getLastActivitySessionKey( $identityProvider, $slot ), time() );
+	}
+
+	/**
+	 * A missing timestamp is treated as expired, so sessions without activity tracking
+	 * (e.g. created before this check existed) cannot live on indefinitely.
+	 *
+	 * @since NEXT
+	 */
+	private function isIdleTimeoutExceeded(IdentityProvider $identityProvider, string $slot = '' ): bool
+	{
+		$lastActivity = $this->session->get( $this->getLastActivitySessionKey( $identityProvider, $slot ) );
+
+		if ( ! is_int( $lastActivity )) {
+			return true;
+		}
+
+		return ( time() - $lastActivity ) > self::SESSION_IDLE_TIMEOUT_MINUTES * MINUTE_IN_SECONDS;
+	}
+
+	/**
+	 * Ends a session that exceeded the idle timeout: revokes the tokens at the IDP,
+	 * removes them locally and destroys the native session when no other login is still present.
+	 *
+	 * @since NEXT
+	 */
+	private function endIdleSession(IdentityProvider $identityProvider, string $slot = '' ): void
+	{
+		$tokenSet = $this->getIdpTokenSet( $identityProvider, $slot );
+
+		if ($tokenSet instanceof TokenSet) {
+			try {
+				$revocationService = ( new RevocationServiceBuilder() )->build();
+				$this->revokeAccessToken( $tokenSet, $revocationService );
+				$this->revokeRefreshToken( $tokenSet, $revocationService );
+			} catch (Exception $e) {
+				// Ignore revocation errors to ensure local session cleanup still occurs.
+				$this->logger->warning( 'Revoking tokens after idle timeout failed', array(
+					'idp'   => $identityProvider->getSlug(),
+					'slot'  => $slot,
+					'error' => $e->getMessage(),
+				) );
+			}
+		}
+
+		$this->session->delete( $this->getSessionKey( $identityProvider, $slot ) );
+		$this->session->delete( $this->getLastActivitySessionKey( $identityProvider, $slot ) );
+
+		$cacheKey = $identityProvider->getSlug() . '_' . $slot;
+		unset( $this->introspectCache[ $cacheKey ], $this->userInfoCache[ $cacheKey ] );
+
+		if ( ! $this->hasAnyIdpTokenSet() && $this->session->isStarted()) {
+			if (headers_sent()) {
+				// The session cookie can no longer be expired, but its server-side data is wiped.
+				$this->session->clear();
+			} else {
+				$this->session->destroy();
+			}
+
+			return;
+		}
+
+		$this->session->save();
+	}
+
+	/**
+	 * @since NEXT
+	 */
+	private function hasAnyIdpTokenSet(): bool
+	{
+		foreach ( $this->session->all() as $value ) {
+			if ($value instanceof TokenSet) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	private function removeIdpTokenSet(IdentityProvider $identityProvider, string $slot = '' ): void

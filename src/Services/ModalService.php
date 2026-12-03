@@ -72,7 +72,7 @@ class ModalService extends Service implements ModalServiceInterface
 			self::ASSETS_HANDLE,
 			'owcSignicatOIDCModalSettings',
 			array(
-				'sessionTTL' => 15,
+				'sessionTTL' => OpenIDService::SESSION_IDLE_TIMEOUT_MINUTES,
 				'logoutUrl'  => home_url(),
 			)
 		);
