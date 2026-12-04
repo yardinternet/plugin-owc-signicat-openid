@@ -11,8 +11,8 @@ use OWCSignicatOpenID\Interfaces\Services\IdentityProviderServiceInterface;
 use OWCSignicatOpenID\Interfaces\Services\OpenIDServiceInterface;
 use OWCSignicatOpenID\Interfaces\Services\SettingsServiceInterface;
 
-class GravityFormsService extends Service implements GravityFormsServiceInterface
-{
+class GravityFormsService extends Service implements GravityFormsServiceInterface {
+
 
 	private const FIELD_GROUP = 'owc-signicat-openid';
 
@@ -168,7 +168,7 @@ class GravityFormsService extends Service implements GravityFormsServiceInterfac
 	}
 
 	/**
-	 * @since NEXT
+	 * @since 3.2.6
 	 */
 	private function hasNewFileUpload( \GF_Field_FileUpload $field ): bool {
 		$error = $_FILES[ 'input_' . absint( $field->id ) ]['error'] ?? UPLOAD_ERR_NO_FILE;

@@ -1,6 +1,6 @@
 # Changelog
 
-## [NEXT] - 2026-
+## [v3.2.6] - 2026-12-04
 
 - Fix: return to the form step after login for both login slots
 - Fix: keep gf_token in login redirect URL

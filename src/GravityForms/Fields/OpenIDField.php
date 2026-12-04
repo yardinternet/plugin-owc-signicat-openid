@@ -192,7 +192,7 @@ class OpenIDField extends GF_Field {
 	}
 
 	/**
-	 * @since NEXT
+	 * @since 3.2.6
 	 */
 	private function isSubmissionOfThisForm(): bool {
 		return absint( rgpost( 'gform_submit' ) ) === absint( $this->formId );
@@ -207,7 +207,7 @@ class OpenIDField extends GF_Field {
 	 * GFFormDisplay::$submission is restored afterwards, so the draft save does not leak into the state of the
 	 * submission that is being rendered.
 	 *
-	 * @since NEXT
+	 * @since 3.2.6
 	 */
 	private function saveDraftSubmission(): ?string {
 		$formId = absint( $this->formId );
@@ -277,7 +277,7 @@ class OpenIDField extends GF_Field {
 	 * request can be outdated, and the draft save would then overwrite GFFormsModel::$uploaded_files with it.
 	 * Clearing it makes the save read the current uploaded files.
 	 *
-	 * @since NEXT
+	 * @since 3.2.6
 	 */
 	private function resetCachedSubmissionFiles( int $formId ): void {
 		$form = GFAPI::get_form( $formId );

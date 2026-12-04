@@ -10,7 +10,7 @@
  * Plugin Name:       OWC | Signicat OpenID
  * Plugin URI:        https://github.com/yardinternet/plugin-signicat-openid
  * Description:       Log into the Signicat Broker with OpenID
- * Version:           3.2.5
+ * Version:           3.2.6
  * Author:            Yard | Digital Agency
  * Author URI:        https://www.yard.nl
  * License:           EUPL
@@ -24,19 +24,19 @@ declare(strict_types=1);
 /**
  * If this file is called directly, abort.
  */
-if ( ! defined( 'WPINC' )) {
+if ( ! defined( 'WPINC' ) ) {
 	die;
 }
 
 // Define constants.
-define( 'OWC_SIGNICAT_OPENID_VERSION', '3.2.5' );
+define( 'OWC_SIGNICAT_OPENID_VERSION', '3.2.6' );
 define( 'OWC_SIGNICAT_OPENID_REQUIRED_WP_VERSION', '6.0' );
 define( 'OWC_SIGNICAT_OPENID_FILE', __FILE__ );
 define( 'OWC_SIGNICAT_OPENID_SLUG', basename( OWC_SIGNICAT_OPENID_FILE, '.php' ) );
 define( 'OWC_SIGNICAT_OPENID_DIR_PATH', plugin_dir_path( OWC_SIGNICAT_OPENID_FILE ) );
 define( 'OWC_SIGNICAT_OPENID_PLUGIN_URL', plugins_url( '/', OWC_SIGNICAT_OPENID_FILE ) );
 
-if (file_exists( OWC_SIGNICAT_OPENID_DIR_PATH . '/vendor/autoload.php' )) {
+if ( file_exists( OWC_SIGNICAT_OPENID_DIR_PATH . '/vendor/autoload.php' ) ) {
 	require_once OWC_SIGNICAT_OPENID_DIR_PATH . '/vendor/autoload.php';
 }
 
