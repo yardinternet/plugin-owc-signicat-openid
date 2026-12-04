@@ -90,7 +90,7 @@ class BlockService extends Service implements BlockServiceInterface
 				'url'        => $url,
 				'image'      => $image,
 				'buttonText' => $buttonText,
-				'errors'     => $this->openIDClient->flashErrorsByIdp($attributes['idp']),
+				'errors'     => $this->openIDClient->flashErrorsByIdp( $attributes['idp'] ),
 			)
 		);
 	}

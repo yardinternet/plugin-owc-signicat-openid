@@ -11,7 +11,8 @@ use OWCSignicatOpenID\Interfaces\Services\IdentityProviderServiceInterface;
 use OWCSignicatOpenID\Interfaces\Services\OpenIDServiceInterface;
 use OWCSignicatOpenID\Interfaces\Services\SettingsServiceInterface;
 
-class GravityFormsService extends Service implements GravityFormsServiceInterface {
+class GravityFormsService extends Service implements GravityFormsServiceInterface
+{
 
 	private const FIELD_GROUP = 'owc-signicat-openid';
 
