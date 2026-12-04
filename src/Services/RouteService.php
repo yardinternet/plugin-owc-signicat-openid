@@ -63,9 +63,9 @@ class RouteService extends Service implements RouteServiceInterface
 						$identityProvider->addIdpScopes( explode( ' ', $idpScopes ) ?: array() );
 					}
 
-					$this->openIDService->authenticate( $identityProvider, esc_url( $redirectUrl ), esc_url( $refererUrl ), $slot );
+					$this->openIDService->authenticate( $identityProvider, esc_url_raw( $redirectUrl ), esc_url_raw( $refererUrl ), $slot );
 				} else {
-					wp_safe_redirect( esc_url( $redirectUrl ) );
+					wp_safe_redirect( esc_url_raw( $redirectUrl ) );
 					exit;
 				}
 

@@ -126,8 +126,9 @@ class OpenIDService extends Service implements OpenIDServiceInterface
 		$args = array_filter(
 			array(
 				'idp'         => $identityProvider->getSlug(),
-				'redirectUrl' => $redirectUrl,
-				'refererUrl'  => $refererUrl,
+				// Encode the URLs, otherwise their own query args (e.g. gf_token) become separate args of the login URL and get lost.
+				'redirectUrl' => $redirectUrl ? rawurlencode( $redirectUrl ) : null,
+				'refererUrl'  => $refererUrl ? rawurlencode( $refererUrl ) : null,
 				'idpScopes'   => implode(
 					' ',
 					array_unique(
