@@ -1,5 +1,10 @@
 # Changelog
 
+## [NEXT] - 2026-
+
+- Fix: return to the form step after login for both login slots
+- Fix: keep gf_token in login redirect URL
+
 ## [v3.2.5] - 2026-09-27
 
 - Fix: Only save active OpenID session values
