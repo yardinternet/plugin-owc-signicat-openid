@@ -11,8 +11,8 @@ use OWCSignicatOpenID\Interfaces\Services\IdentityProviderServiceInterface;
 use OWCSignicatOpenID\Interfaces\Services\OpenIDServiceInterface;
 use OWCSignicatOpenID\Interfaces\Services\SettingsServiceInterface;
 
-class GravityFormsService extends Service implements GravityFormsServiceInterface
-{
+class GravityFormsService extends Service implements GravityFormsServiceInterface {
+
 	private const FIELD_GROUP = 'owc-signicat-openid';
 
 	protected OpenIDServiceInterface $openIDService;
@@ -29,8 +29,7 @@ class GravityFormsService extends Service implements GravityFormsServiceInterfac
 		$this->idpService    = $idpService;
 	}
 
-	public function register()
-	{
+	public function register() {
 		$this->registerFields();
 		add_filter( 'gform_gf_field_create', $this->setOpenIDService( ... ), 10, 2 );
 		add_filter( 'gform_incomplete_submission_pre_save', $this->setPageNumber( ... ), 10, 3 );
@@ -43,9 +42,8 @@ class GravityFormsService extends Service implements GravityFormsServiceInterfac
 		add_action( 'gform_editor_js', ( new FieldSettings() )->addFieldSettingsSelectScript( ... ), 10, 2 );
 	}
 
-	public function decrypt(string $value, array $entry, \GF_Field $field, $input_id ): string
-	{
-		if ( ! is_a( $field, OpenIDField::class ) || empty( $value )) {
+	public function decrypt( string $value, array $entry, \GF_Field $field, $input_id ): string {
+		if ( ! is_a( $field, OpenIDField::class ) || empty( $value ) ) {
 			return $value;
 		}
 
@@ -53,18 +51,16 @@ class GravityFormsService extends Service implements GravityFormsServiceInterfac
 		return \GFCommon::openssl_decrypt( $value ) ?: $value;
 	}
 
-	public function encrypt($value, $entry, $field, $form, $input_id )
-	{
-		if ( ! is_a( $field, OpenIDField::class ) || empty( $value )) {
+	public function encrypt( $value, $entry, $field, $form, $input_id ) {
+		if ( ! is_a( $field, OpenIDField::class ) || empty( $value ) ) {
 			return $value;
 		}
 
 		return \GFCommon::openssl_encrypt( $value );
 	}
 
-	public function setDefaults()
-	{
-		foreach ($this->idpService->getEnabledIdentityProviders() as $idp) {
+	public function setDefaults() {
+		foreach ( $this->idpService->getEnabledIdentityProviders() as $idp ) {
 			?>
 			case "<?php printf( 'owc-signicat-openid-%s', $idp->getSlug() ); ?>":
 				field.label = "<?php echo $idp->getName(); ?>";
@@ -75,28 +71,26 @@ class GravityFormsService extends Service implements GravityFormsServiceInterfac
 		}
 	}
 
-	public function registerFields()
-	{
+	public function registerFields() {
 		$services = array(
 			'openIdService' => $this->openIDService,
 		);
 
-		foreach ($this->idpService->getEnabledIdentityProviders() as $idp) {
+		foreach ( $this->idpService->getEnabledIdentityProviders() as $idp ) {
 			$data = array( 'idp' => $idp ) + $services;
 			\GF_Fields::register( new OpenIDField( $data ) );
 		}
 	}
 
-	public function setOpenIDService(\GF_Field $field, $properties ): \GF_Field
-	{
-		if ( ! is_a( $field, OpenIDField::class )) {
+	public function setOpenIDService( \GF_Field $field, $properties ): \GF_Field {
+		if ( ! is_a( $field, OpenIDField::class ) ) {
 			return $field;
 		}
 		$field->__set( 'openIDService', $this->openIDService );
-		if ( ! $field->__isset( 'idp' ) && $field->__isset( 'idpSlug' )) {
+		if ( ! $field->__isset( 'idp' ) && $field->__isset( 'idpSlug' ) ) {
 			$idpSlug = $field->__get( 'idpSlug' );
 			$idp     = $this->idpService->getIdentityProvider( $idpSlug );
-			if (null !== $idp) {
+			if ( null !== $idp ) {
 				$field->__set( 'idp', $idp );
 			}
 		}
@@ -104,8 +98,7 @@ class GravityFormsService extends Service implements GravityFormsServiceInterfac
 		return $field;
 	}
 
-	public function setPageNumber(string $submission_json, string $resume_token, array $form ): string
-	{
+	public function setPageNumber( string $submission_json, string $resume_token, array $form ): string {
 		$submissionData              = \json_decode( $submission_json );
 		$submissionData->page_number = \GFFormDisplay::get_current_page( $form['id'] );
 
@@ -121,40 +114,41 @@ class GravityFormsService extends Service implements GravityFormsServiceInterfac
 	 *
 	 * @since 3.2.1
 	 */
-	public function preserveSingleFileUploadsOnBackwardNavigation(array $form): array
-	{
+	public function preserveSingleFileUploadsOnBackwardNavigation( array $form ): array {
 		$formId     = $form['id'];
-		$sourcePage = (int) rgpost('gform_source_page_number_' . $formId);
-		$targetPage = (int) rgpost('gform_target_page_number_' . $formId);
+		$sourcePage = (int) rgpost( 'gform_source_page_number_' . $formId );
+		$targetPage = (int) rgpost( 'gform_target_page_number_' . $formId );
 
-		if ($targetPage === 0 || $targetPage >= $sourcePage || empty($_FILES)) {
+		if ( $targetPage === 0 || $targetPage >= $sourcePage || empty( $_FILES ) ) {
 			return $form;
 		}
 
-		$sourceFields = \GFFormDisplay::get_fields_by_page($form, $sourcePage);
+		$sourceFields = \GFFormDisplay::get_fields_by_page( $form, $sourcePage );
 
-		if (! is_array($sourceFields) || [] === $sourceFields) {
+		if ( ! is_array( $sourceFields ) || array() === $sourceFields ) {
 			return $form;
 		}
 
-		$singleFileFields  = array_filter(
+		// Only fields with a newly selected file. Browsers also post empty file inputs (UPLOAD_ERR_NO_FILE); processing
+		// those this early caches an empty file list on the field, which wipes the existing upload on the next save.
+		$singleFileFields = array_filter(
 			$sourceFields,
-			fn($field) => $field instanceof \GF_Field_FileUpload && ! $field->multipleFiles
+			fn( $field ) => $field instanceof \GF_Field_FileUpload && ! $field->multipleFiles && $this->hasNewFileUpload( $field )
 		);
 
-		if ([] === $singleFileFields) {
+		if ( array() === $singleFileFields ) {
 			return $form;
 		}
 
 		// GFFormDisplay::upload_files() is private; replicate its one pre-condition: ensure temp dir exists.
-		$tmpLocation = \GFFormsModel::get_tmp_upload_location($formId);
-		$targetPath  = rgar($tmpLocation, 'path');
-		if ($targetPath && ! is_dir($targetPath)) {
-			wp_mkdir_p($targetPath);
-			\GFCommon::recursive_add_index_file($targetPath);
+		$tmpLocation = \GFFormsModel::get_tmp_upload_location( $formId );
+		$targetPath  = rgar( $tmpLocation, 'path' );
+		if ( $targetPath && ! is_dir( $targetPath ) ) {
+			wp_mkdir_p( $targetPath );
+			\GFCommon::recursive_add_index_file( $targetPath );
 		}
 
-		foreach ($singleFileFields as $field) {
+		foreach ( $singleFileFields as $field ) {
 			$field->upload_submission_tmp_files();
 		}
 
@@ -162,20 +156,28 @@ class GravityFormsService extends Service implements GravityFormsServiceInterfac
 		// keeping $uploaded_files non-empty so GF renders the gform_uploaded_files hidden input.
 		// Merge with any files already tracked in the hidden input (e.g. uploads from earlier pages)
 		// so backward navigation on page N doesn't discard uploads from pages < N.
-		$uploaded = \GFFormsModel::$uploaded_files[$formId] ?? [];
+		$uploaded = \GFFormsModel::$uploaded_files[ $formId ] ?? array();
 
-		if (is_array($uploaded) && [] !== $uploaded) {
-			$existing = json_decode(rgpost('gform_uploaded_files'), true) ?: [];
-			$_POST['gform_uploaded_files'] = json_encode(array_merge($existing, $uploaded), JSON_UNESCAPED_UNICODE);
+		if ( is_array( $uploaded ) && array() !== $uploaded ) {
+			$existing                      = json_decode( rgpost( 'gform_uploaded_files' ), true ) ?: array();
+			$_POST['gform_uploaded_files'] = json_encode( array_merge( $existing, $uploaded ), JSON_UNESCAPED_UNICODE );
 		}
 
 		return $form;
 	}
 
-	public function addFieldGroup(array $fieldGroups ): array
-	{
+	/**
+	 * @since NEXT
+	 */
+	private function hasNewFileUpload( \GF_Field_FileUpload $field ): bool {
+		$error = $_FILES[ 'input_' . absint( $field->id ) ]['error'] ?? UPLOAD_ERR_NO_FILE;
+
+		return UPLOAD_ERR_NO_FILE !== (int) $error;
+	}
+
+	public function addFieldGroup( array $fieldGroups ): array {
 		$fields = array();
-		foreach (array_keys( $this->idpService->getEnabledIdentityProviders() ) as $idpSlug) {
+		foreach ( array_keys( $this->idpService->getEnabledIdentityProviders() ) as $idpSlug ) {
 			$fieldType = sprintf( 'owc-signicat-openid-%s', $idpSlug );
 			$fields[]  = array(
 				'data-type' => $fieldType,
