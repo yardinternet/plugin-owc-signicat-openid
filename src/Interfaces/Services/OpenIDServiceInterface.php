@@ -33,7 +33,7 @@ interface OpenIDServiceInterface extends ServiceInterface
 
 	public function redirectToLogout(IdentityProvider $identityProvider, string $redirectUrl, ?string $refererUrl = null );
 
-	public function flashErrorsByIdp(string $idp): array;
+	public function flashErrorsByIdp(string $idp ): array;
 
 	public function refresh(IdentityProvider $identityProvider, string $slot = '' );
 

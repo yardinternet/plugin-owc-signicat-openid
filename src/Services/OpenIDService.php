@@ -38,7 +38,7 @@ use function Facile\OpenIDClient\parse_callback_params;
 
 class OpenIDService extends Service implements OpenIDServiceInterface
 {
-	private const DIGID_GENERIC_ERROR = 'Inloggen bij deze organisatie is niet gelukt. Probeert u het later nog een keer. Lukt het nog steeds niet? Log in bij Mijn DigiD. Zo controleert u of uw DigiD goed werkt. Mogelijk is er een storing bij de organisatie waar u inlogt.';
+	private const DIGID_GENERIC_ERROR       = 'Inloggen bij deze organisatie is niet gelukt. Probeert u het later nog een keer. Lukt het nog steeds niet? Log in bij Mijn DigiD. Zo controleert u of uw DigiD goed werkt. Mogelijk is er een storing bij de organisatie waar u inlogt.';
 	private const EHERKENNING_GENERIC_ERROR = 'Inloggen bij deze organisatie is niet gelukt. Probeert u het later nog een keer. Mogelijk is er een storing bij de organisatie waar u inlogt.';
 
 	protected ClientInterface $client;
@@ -118,10 +118,10 @@ class OpenIDService extends Service implements OpenIDServiceInterface
 
 	public function getLoginUrl(IdentityProvider $identityProvider, ?string $redirectUrl = null, ?string $refererUrl = null, array $selectedIdpScopes = array(), string $slot = '' ): string
 	{
-		$idpScopes = [
-			'digid' => array( 'offline_access' ),
+		$idpScopes = array(
+			'digid'       => array( 'offline_access' ),
 			'eherkenning' => array( 'eherkenning-extra' ),
-		];
+		);
 
 		$args = array_filter(
 			array(
@@ -132,7 +132,7 @@ class OpenIDService extends Service implements OpenIDServiceInterface
 				'idpScopes'   => implode(
 					' ',
 					array_unique(
-						array_merge( $idpScopes[$identityProvider->getSlug()] ?? array(), $selectedIdpScopes )
+						array_merge( $idpScopes[ $identityProvider->getSlug() ] ?? array(), $selectedIdpScopes )
 					)
 				),
 				'slot'        => $slot,
@@ -227,7 +227,7 @@ class OpenIDService extends Service implements OpenIDServiceInterface
 			exit();
 		}
 
-		$state = $this->popState( $stateId );
+		$state            = $this->popState( $stateId );
 		$identityProvider = $state['identityProvider'];
 		$slot             = $state['slot'] ?? '';
 
@@ -235,7 +235,7 @@ class OpenIDService extends Service implements OpenIDServiceInterface
 			$callback_params = $this->authorizationService->getCallbackParams( $server_request, $this->client );
 		} catch (OAuth2Exception $exception) {
 			$this->maybeStartSession();
-			$this->handleIdpsError($exception, $identityProvider);
+			$this->handleIdpsError( $exception, $identityProvider );
 			$this->session->save();
 			wp_safe_redirect( $state['refererUrl'] ?? home_url() );
 			exit;
@@ -255,23 +255,23 @@ class OpenIDService extends Service implements OpenIDServiceInterface
 		exit;
 	}
 
-	private function handleIdpsError(OAuth2Exception $exception, IdentityProvider $identityProvider): void
+	private function handleIdpsError(OAuth2Exception $exception, IdentityProvider $identityProvider ): void
 	{
-		$allowed = ['AuthnFailed'];
+		$allowed = array( 'AuthnFailed' );
 
-		if (in_array($exception->getError(), $allowed, true)) {
+		if (in_array( $exception->getError(), $allowed, true )) {
 			$errorText = ContainerManager::getContainer()->get( 'idps_errors' )[ $exception->getError() ] ?? $exception->getDescription();
-		} elseif('IDP-3200' === $exception->getError()) {
-			$errorText = __('The user cancelled the login process', 'owc-signicat-openid' );
-		} elseif('digid' === $identityProvider->getSlug()) {
+		} elseif ('IDP-3200' === $exception->getError()) {
+			$errorText = __( 'The user cancelled the login process', 'owc-signicat-openid' );
+		} elseif ('digid' === $identityProvider->getSlug()) {
 			$errorText = self::DIGID_GENERIC_ERROR; // Generic error message for all other errors, to avoid showing technical details to the user.
-		} elseif('eherkenning' === $identityProvider->getSlug()) {
+		} elseif ('eherkenning' === $identityProvider->getSlug()) {
 			$errorText = self::EHERKENNING_GENERIC_ERROR; // Generic error message for all other errors, to avoid showing technical details to the user.
 		} else {
 			$errorText = $exception->getDescription();
 		}
 
-		$this->session->getFlash()->add($identityProvider->getSlug(), $errorText);
+		$this->session->getFlash()->add( $identityProvider->getSlug(), $errorText );
 	}
 
 	/**
@@ -283,16 +283,16 @@ class OpenIDService extends Service implements OpenIDServiceInterface
 	 *
 	 * @since 3.0.0
 	 */
-	public function flashErrorsByIdp(string $idp): array
+	public function flashErrorsByIdp(string $idp ): array
 	{
-		$errors = $this->session->getFlash()->get($idp);
+		$errors = $this->session->getFlash()->get( $idp );
 
-		if ( 0 === count($errors) ) {
+		if ( 0 === count( $errors ) ) {
 			return array();
 		}
 
 		// Clear the flash messages for this IDP to avoid them persisting through the native session storage.
-		$this->session->getFlash()->set($idp, array());
+		$this->session->getFlash()->set( $idp, array() );
 		$this->session->save();
 
 		return $errors;
@@ -430,7 +430,7 @@ class OpenIDService extends Service implements OpenIDServiceInterface
 			'post_logout_redirect_uri' => home_url(),
 		);
 
-		$logoutUrl = esc_url_raw( $endSession . ( str_contains( $endSession, '?' ) ? '&' : '?' ) . http_build_query( $params ));
+		$logoutUrl = esc_url_raw( $endSession . ( str_contains( $endSession, '?' ) ? '&' : '?' ) . http_build_query( $params ) );
 
 		return ( $logoutUrl );
 	}
