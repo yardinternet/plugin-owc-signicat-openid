@@ -3,6 +3,8 @@
 ## [NEXT] - 2026-
 
 - Fix: enforce 15-minute idle timeout server-side and use a session cookie
+- Fix: load our own session when another PHP session is already running
+- Fix: revoke access and refresh tokens independently and log revocation failures
 
 ## [v3.2.6] - 2026-12-04
 
