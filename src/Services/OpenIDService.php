@@ -100,12 +100,14 @@ class OpenIDService extends Service implements OpenIDServiceInterface
 	 * Doing both here, while the session is still writable, makes later checks in the request read-only.
 	 * The session is deliberately not saved (closed) here: PHP persists it at the end of the request,
 	 * and closing it early would prevent later writes such as storing OAuth state.
+	 * The exception is a slot that exceeded the idle timeout: endIdleSession() saves the session right away.
+	 * Because no headers are sent yet at this point, the next check simply starts the session again.
 	 *
 	 * @since NEXT
 	 */
 	public function syncSessionActivity(): void
 	{
-		$sessionName = ContainerManager::getContainer()->get( 'session_options' )['name'] ?? 'OWC_Signicat_OpenID';
+		$sessionName = $this->getSessionName();
 
 		// Don't start a session for visitors that never logged in.
 		if ( ! isset( $_COOKIE[ $sessionName ] ) && ! $this->session->isStarted()) {
@@ -631,7 +633,7 @@ class OpenIDService extends Service implements OpenIDServiceInterface
 	private function maybeStartSession()
 	{
 		if ( ! $this->session->isStarted() && ! headers_sent()) {
-			$this->session->start();
+			$this->startOwnSession();
 
 			return;
 		}
@@ -640,20 +642,49 @@ class OpenIDService extends Service implements OpenIDServiceInterface
 			return; // Storage is already populated.
 		}
 
-		if ( ! $this->isNativeSessionValid()) {
+		if (session_name() === $this->getSessionName()) {
+			// The running session is ours, sync the storage.
+			if ($this->isNativeSessionValid()) {
+				$this->session->setValues( $_SESSION );
+			}
+
 			return;
 		}
 
-		$configuredName = ContainerManager::getContainer()->get( 'session_options' )['name'] ?? 'OWC_Signicat_OpenID';
-
-		if (session_name() === $configuredName) {
-			// The running session is ours, sync the storage.
-			$this->session->setValues( $_SESSION );
-		} elseif ( ! headers_sent()) {
-			// A different session is running. Close it and start our own so the correct token data is loaded.
+		// A different session is running (e.g. the Aura session of owc-gravityforms-digid), even if it is still empty.
+		// Close it and start our own so the correct token data is loaded.
+		if ($this->session->isStarted() && ! headers_sent()) {
 			session_write_close();
-			$this->session->start();
+			$this->startOwnSession();
 		}
+	}
+
+	/**
+	 * Starts the session with the ID from our own cookie.
+	 *
+	 * After another session was closed in this request, PHP keeps its ID and session_start() reuses it,
+	 * even under a different session name. Without setting the ID explicitly, the other session's data
+	 * would be loaded and our cookie overwritten with its ID, losing the stored token sets.
+	 *
+	 * @since NEXT
+	 */
+	private function startOwnSession(): void
+	{
+		$cookieId = $_COOKIE[ $this->getSessionName() ] ?? null;
+
+		if (is_string( $cookieId ) && 1 === preg_match( '/^[a-zA-Z0-9,-]{1,256}$/', $cookieId )) {
+			session_id( $cookieId );
+		} elseif ('' !== session_id()) {
+			// session_create_id() returns false on failure; never fall back to the other session's ID.
+			session_id( session_create_id() ?: bin2hex( random_bytes( 16 ) ) );
+		}
+
+		$this->session->start();
+	}
+
+	private function getSessionName(): string
+	{
+		return ContainerManager::getContainer()->get( 'session_options' )['name'] ?? 'OWC_Signicat_OpenID';
 	}
 
 	private function isNativeSessionValid(): bool
