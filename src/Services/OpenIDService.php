@@ -666,10 +666,18 @@ class OpenIDService extends Service implements OpenIDServiceInterface
 	 * even under a different session name. Without setting the ID explicitly, the other session's data
 	 * would be loaded and our cookie overwritten with its ID, losing the stored token sets.
 	 *
+	 * The cookie lifetime is forced to 0 right before starting, because Odan falls back to the ini value
+	 * for a lifetime of 0. Odan sets that ini value in its constructor, but PHP ignores the change while
+	 * another session is active, and another plugin may have changed it since. Without this reset our
+	 * cookie could inherit a persistent lifetime and survive closing the browser (DigiD checklist T10).
+	 *
 	 * @since NEXT
 	 */
 	private function startOwnSession(): void
 	{
+		// No session is active at this point, so PHP accepts the change.
+		ini_set( 'session.cookie_lifetime', '0' );
+
 		$cookieId = $_COOKIE[ $this->getSessionName() ] ?? null;
 
 		if (is_string( $cookieId ) && 1 === preg_match( '/^[a-zA-Z0-9,-]{1,256}$/', $cookieId )) {
