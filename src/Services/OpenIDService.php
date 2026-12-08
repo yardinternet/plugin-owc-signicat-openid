@@ -52,6 +52,12 @@ class OpenIDService extends Service implements OpenIDServiceInterface
 
 	private const LAST_ACTIVITY_SESSION_KEY_PREFIX = 'owc_openid_last_activity_';
 
+	/**
+	 * Stores the IDP end-session URL of a slot that ended through the idle timeout,
+	 * so a later logout can still end the upstream session.
+	 */
+	private const PENDING_LOGOUT_SESSION_KEY_PREFIX = 'owc_openid_pending_logout_';
+
 	protected ClientInterface $client;
 	protected AuthorizationService $authorizationService;
 	protected SessionInterface $session;
@@ -298,6 +304,8 @@ class OpenIDService extends Service implements OpenIDServiceInterface
 		// Rotate the session ID before storing the authenticated identity.
 		$this->session->regenerateId();
 		$this->setIdpTokenSet( $identityProvider, $tokenSet, $slot );
+		// A new login supersedes a pending logout of an earlier idle-ended session in this slot.
+		$this->session->delete( $this->getPendingLogoutSessionKey( $identityProvider, $slot ) );
 		$this->touchLastActivity( $identityProvider, $slot );
 		$this->session->save();
 
@@ -410,10 +418,28 @@ class OpenIDService extends Service implements OpenIDServiceInterface
 		return $userInfo;
 	}
 
+	/**
+	 * Revokes the tokens of the given IDP and slot and returns the IDP end-session URL.
+	 * For a slot that already ended through the idle timeout, the tokens were revoked then:
+	 * only the end-session URL stored at that moment is returned (once), so the upstream session can still end.
+	 */
 	public function revoke(IdentityProvider $identityProvider, string $slot = '' ): string
 	{
 		$this->maybeStartSession();
+
+		// Not saved here: saving closes the session, so later deletes in this method would be lost.
+		// The save in removeIdpTokenSet() also persists this delete.
+		$pendingLogoutKey = $this->getPendingLogoutSessionKey( $identityProvider, $slot );
+		$pendingLogoutUrl = $this->session->get( $pendingLogoutKey );
+		$this->session->delete( $pendingLogoutKey );
+
 		if ( ! $this->hasIdpTokenSet( $identityProvider, $slot )) {
+			if (is_string( $pendingLogoutUrl ) && '' !== $pendingLogoutUrl) {
+				$this->session->save();
+
+				return $pendingLogoutUrl;
+			}
+
 			throw new RuntimeException( 'You are not logged in' );
 		}
 
@@ -558,6 +584,8 @@ class OpenIDService extends Service implements OpenIDServiceInterface
 	/**
 	 * Whether a token set is stored for the given IDP and slot, without applying the idle timeout
 	 * or any other validation. Used for logout, where expired tokens must still be revoked.
+	 * A slot that ended through the idle timeout counts as well while its end-session URL is pending,
+	 * so logout can still end the upstream session.
 	 *
 	 * @since NEXT
 	 */
@@ -565,7 +593,8 @@ class OpenIDService extends Service implements OpenIDServiceInterface
 	{
 		$this->maybeStartSession();
 
-		return $this->hasIdpTokenSet( $identityProvider, $slot );
+		return $this->hasIdpTokenSet( $identityProvider, $slot )
+			|| $this->session->has( $this->getPendingLogoutSessionKey( $identityProvider, $slot ) );
 	}
 
 	public function hasActiveSession(IdentityProvider $identityProvider, string $slot = '' ): bool
@@ -761,6 +790,13 @@ class OpenIDService extends Service implements OpenIDServiceInterface
 		return $slot !== '' ? $key . '_' . $slot : $key;
 	}
 
+	private function getPendingLogoutSessionKey(IdentityProvider $identityProvider, string $slot = '' ): string
+	{
+		$key = self::PENDING_LOGOUT_SESSION_KEY_PREFIX . $identityProvider->getSlug();
+
+		return $slot !== '' ? $key . '_' . $slot : $key;
+	}
+
 	/**
 	 * Records the current time as the last activity for the given IDP and slot.
 	 * Only effective while the native session is open; after save() the write would be lost,
@@ -798,6 +834,8 @@ class OpenIDService extends Service implements OpenIDServiceInterface
 	 * Ends a login slot that exceeded the idle timeout: revokes its tokens at the IDP and removes
 	 * only that slot's token set and timestamp. The native session itself is kept, so pending
 	 * OAuth state (e.g. a login started in another tab) and other login slots are preserved.
+	 * The IDP end-session URL is kept separately: it needs the ID token, which is removed with the
+	 * token set, and a later logout must still be able to end the upstream session.
 	 *
 	 * @since NEXT
 	 */
@@ -807,6 +845,12 @@ class OpenIDService extends Service implements OpenIDServiceInterface
 
 		if ($tokenSet instanceof TokenSet) {
 			$this->revokeTokens( $tokenSet, $identityProvider, $slot );
+
+			try {
+				$this->session->set( $this->getPendingLogoutSessionKey( $identityProvider, $slot ), $this->buildEndSessionUrl( $tokenSet ) );
+			} catch (Exception $e) {
+				$this->logger->warning( 'Building the end-session URL for an idle session failed', array( 'error' => $e->getMessage() ) );
+			}
 		}
 
 		$this->session->delete( $this->getSessionKey( $identityProvider, $slot ) );
