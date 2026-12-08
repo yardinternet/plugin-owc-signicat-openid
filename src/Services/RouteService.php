@@ -155,62 +155,62 @@ class RouteService extends Service implements RouteServiceInterface
 
 	public function revoke(): WP_REST_Response
 	{
+		// Check for stored tokens instead of an active session: after the idle timeout the tokens
+		// must still be revoked and the IDP end-session URL returned, so the upstream session ends too.
+		// Every enabled provider and every slot is checked, so a partner-only session (default slot
+		// already gone) or a partner login with a different provider than the default is revoked as well.
+		$storedTokenSets = array();
+
 		foreach ($this->identityProviderService->getEnabledIdentityProviders() as $identityProvider) {
-			// Check for stored tokens instead of an active session: after the idle timeout the tokens
-			// must still be revoked and the IDP end-session URL returned, so the upstream session ends too.
-			// Every slot is checked, so a partner-only session (default slot already gone) is revoked as well.
-			$storedSlots = array_values(
-				array_filter(
-					ContainerManager::getContainer()->get( 'allowed_login_slots' ),
-					fn ( string $slot ): bool => $this->openIDService->hasStoredTokenSet( $identityProvider, $slot )
-				)
-			);
-
-			if (array() === $storedSlots) {
-				continue;
-			}
-
-			// Revoke the default slot last, so its end-session URL is preferred when present.
-			usort( $storedSlots, fn ( string $a, string $b ): int => ( '' === $a ) <=> ( '' === $b ) );
-
-			$logoutUrl = null;
-
-			foreach ($storedSlots as $slot) {
-				try {
-					$logoutUrl = $this->openIDService->revoke( $identityProvider, $slot );
-				} catch (Exception $e) {
-					// The local token is still removed in revoke()'s finally block.
-					$this->logger->error(
-						'Failed to revoke tokens during REST logout',
-						array(
-							'slot'      => $slot,
-							'exception' => $e,
-						)
-					);
+			foreach (ContainerManager::getContainer()->get( 'allowed_login_slots' ) as $slot) {
+				if ($this->openIDService->hasStoredTokenSet( $identityProvider, $slot )) {
+					$storedTokenSets[] = array( $identityProvider, $slot );
 				}
 			}
+		}
 
-			if (null === $logoutUrl) {
-				return new WP_REST_Response(
-					array(
-						'message' => 'Failed to revoke tokens',
-					),
-					WP_Http::INTERNAL_SERVER_ERROR
-				);
-			}
-
+		if (array() === $storedTokenSets) {
 			return new WP_REST_Response(
 				array(
-					'message'   => 'Tokens revoked',
-					'logoutUrl' => $logoutUrl,
+					'message' => 'No active session',
 				),
 				WP_Http::OK
 			);
 		}
 
+		// Revoke default slots last, so a default slot's end-session URL is preferred across all providers.
+		usort( $storedTokenSets, fn ( array $a, array $b ): int => ( '' === $a[1] ) <=> ( '' === $b[1] ) );
+
+		$logoutUrl = null;
+
+		foreach ($storedTokenSets as [ $identityProvider, $slot ]) {
+			try {
+				$logoutUrl = $this->openIDService->revoke( $identityProvider, $slot );
+			} catch (Exception $e) {
+				// The local token is still removed in revoke()'s finally block.
+				$this->logger->error(
+					'Failed to revoke tokens during REST logout',
+					array(
+						'slot'      => $slot,
+						'exception' => $e,
+					)
+				);
+			}
+		}
+
+		if (null === $logoutUrl) {
+			return new WP_REST_Response(
+				array(
+					'message' => 'Failed to revoke tokens',
+				),
+				WP_Http::INTERNAL_SERVER_ERROR
+			);
+		}
+
 		return new WP_REST_Response(
 			array(
-				'message' => 'No active session',
+				'message'   => 'Tokens revoked',
+				'logoutUrl' => $logoutUrl,
 			),
 			WP_Http::OK
 		);
