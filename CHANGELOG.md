@@ -5,6 +5,8 @@
 - Fix: enforce 15-minute idle timeout server-side and use a session cookie
 - Fix: load our own session when another PHP session is already running
 - Fix: revoke access and refresh tokens independently and log revocation failures
+- Fix: revoke stored token sets of all enabled providers and login slots on REST logout
+- Fix: keep the IDP end-session URL when the idle timeout ends a session, so logout still ends the upstream session
 
 ## [v3.2.6] - 2026-12-04
 
