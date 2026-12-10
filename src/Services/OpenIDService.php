@@ -46,7 +46,7 @@ class OpenIDService extends Service implements OpenIDServiceInterface
 	 * Maximum period of inactivity before a session is ended server-side (DigiD checklist T10).
 	 * Also used by the modal, which only acts as the UX layer on top of this check.
 	 *
-	 * @since NEXT
+	 * @since 3.3.0
 	 */
 	public const SESSION_IDLE_TIMEOUT_MINUTES = 15;
 
@@ -109,7 +109,7 @@ class OpenIDService extends Service implements OpenIDServiceInterface
 	 * The exception is a slot that exceeded the idle timeout: endIdleSession() saves the session right away.
 	 * Because no headers are sent yet at this point, the next check simply starts the session again.
 	 *
-	 * @since NEXT
+	 * @since 3.3.0
 	 */
 	public function syncSessionActivity(): void
 	{
@@ -464,7 +464,7 @@ class OpenIDService extends Service implements OpenIDServiceInterface
 	 * never prevents the other from being revoked at the IDP.
 	 * Errors are logged and swallowed to ensure local cleanup always occurs.
 	 *
-	 * @since NEXT
+	 * @since 3.3.0
 	 */
 	private function revokeTokens(TokenSet $tokenSet, IdentityProvider $identityProvider, string $slot = '' ): void
 	{
@@ -587,7 +587,7 @@ class OpenIDService extends Service implements OpenIDServiceInterface
 	 * A slot that ended through the idle timeout counts as well while its end-session URL is pending,
 	 * so logout can still end the upstream session.
 	 *
-	 * @since NEXT
+	 * @since 3.3.0
 	 */
 	public function hasStoredTokenSet(IdentityProvider $identityProvider, string $slot = '' ): bool
 	{
@@ -621,7 +621,7 @@ class OpenIDService extends Service implements OpenIDServiceInterface
 	}
 
 	/**
-	 * @since NEXT
+	 * @since 3.3.0
 	 */
 	private function isTokenSetActive(IdentityProvider $identityProvider, string $slot = '' ): bool
 	{
@@ -700,7 +700,7 @@ class OpenIDService extends Service implements OpenIDServiceInterface
 	 * another session is active, and another plugin may have changed it since. Without this reset our
 	 * cookie could inherit a persistent lifetime and survive closing the browser (DigiD checklist T10).
 	 *
-	 * @since NEXT
+	 * @since 3.3.0
 	 */
 	private function startOwnSession(): void
 	{
@@ -781,7 +781,7 @@ class OpenIDService extends Service implements OpenIDServiceInterface
 	}
 
 	/**
-	 * @since NEXT
+	 * @since 3.3.0
 	 */
 	private function getLastActivitySessionKey(IdentityProvider $identityProvider, string $slot = '' ): string
 	{
@@ -802,7 +802,7 @@ class OpenIDService extends Service implements OpenIDServiceInterface
 	 * Only effective while the native session is open; after save() the write would be lost,
 	 * which is why syncSessionActivity() already records activity before any output is sent.
 	 *
-	 * @since NEXT
+	 * @since 3.3.0
 	 */
 	private function touchLastActivity(IdentityProvider $identityProvider, string $slot = '' ): void
 	{
@@ -817,7 +817,7 @@ class OpenIDService extends Service implements OpenIDServiceInterface
 	 * A missing timestamp is treated as expired, so sessions without activity tracking
 	 * (e.g. created before this check existed) cannot live on indefinitely.
 	 *
-	 * @since NEXT
+	 * @since 3.3.0
 	 */
 	private function isIdleTimeoutExceeded(IdentityProvider $identityProvider, string $slot = '' ): bool
 	{
@@ -837,7 +837,7 @@ class OpenIDService extends Service implements OpenIDServiceInterface
 	 * The IDP end-session URL is kept separately: it needs the ID token, which is removed with the
 	 * token set, and a later logout must still be able to end the upstream session.
 	 *
-	 * @since NEXT
+	 * @since 3.3.0
 	 */
 	private function endIdleSession(IdentityProvider $identityProvider, string $slot = '' ): void
 	{

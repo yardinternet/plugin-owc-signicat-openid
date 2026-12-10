@@ -1,6 +1,6 @@
 # Changelog
 
-## [NEXT] - 2026-
+## [3.3.0] - 2026-12-10
 
 - Fix: enforce 15-minute idle timeout server-side and use a session cookie
 - Fix: load our own session when another PHP session is already running
